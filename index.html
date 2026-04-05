@@ -35,6 +35,7 @@
             <button class="tab-btn" data-tab="stats">Statistiken</button>
             <button class="tab-btn" data-tab="sounds">Schlafgeräusche</button>
             <button class="tab-btn" data-tab="schedule">Schlafplan</button>
+            <button class="tab-btn" data-tab="ai">KI-Assistent</button>
         </nav>
 
         <!-- Tab Content -->
@@ -250,6 +251,58 @@
                         <li>🎵 Nutze beruhigende Schlafgeräusche</li>
                         <li>⏰ Halte dich an feste Schlafenszeiten</li>
                     </ul>
+                </div>
+            </div>
+            <!-- AI Assistant Tab -->
+            <div id="ai" class="tab-content">
+                <h2>KI-Assistent</h2>
+                <p class="subtitle">Powered by Google Gemini Nano – läuft direkt auf deinem Gerät</p>
+
+                <div id="aiStatus" class="ai-status ai-status--checking">
+                    <div class="ai-status__icon">⏳</div>
+                    <div class="ai-status__text">Prüfe Gemini Nano Verfügbarkeit...</div>
+                </div>
+
+                <div id="aiUnavailable" class="ai-unavailable hidden">
+                    <div class="ai-unavailable__icon">🤖</div>
+                    <h3>Gemini Nano nicht verfügbar</h3>
+                    <p>Gemini Nano ist eine On-Device KI, die direkt in Chrome läuft. Um sie zu nutzen, benötigst du:</p>
+                    <ul>
+                        <li>Chrome Dev oder Canary (Version 127+)</li>
+                        <li>Aktiviere <code>chrome://flags/#prompt-api-for-gemini-nano</code></li>
+                        <li>Aktiviere <code>chrome://flags/#optimization-guide-on-device-model</code></li>
+                        <li>Starte Chrome neu und warte auf den Modell-Download</li>
+                    </ul>
+                </div>
+
+                <div id="aiDownloading" class="ai-downloading hidden">
+                    <div class="ai-downloading__spinner"></div>
+                    <p>Gemini Nano wird heruntergeladen. Bitte warte einen Moment...</p>
+                </div>
+
+                <div id="aiChat" class="ai-chat hidden">
+                    <div class="ai-suggestions">
+                        <p class="ai-suggestions__label">Schnellfragen:</p>
+                        <div class="ai-suggestions__buttons">
+                            <button class="ai-suggestion-btn" data-prompt="Wie schläft mein Baby heute im Vergleich zu gestern?">Schlafvergleich heute</button>
+                            <button class="ai-suggestion-btn" data-prompt="Wann sollte mein Baby als nächstes schlafen?">Nächste Schlafzeit</button>
+                            <button class="ai-suggestion-btn" data-prompt="Gibt es Auffälligkeiten in den Schlafmustern meines Babys?">Schlafmuster analysieren</button>
+                            <button class="ai-suggestion-btn" data-prompt="Wie viel hat mein Baby heute insgesamt geschlafen?">Heutiger Schlaf</button>
+                        </div>
+                    </div>
+
+                    <div id="aiMessages" class="ai-messages">
+                        <div class="ai-message ai-message--assistant">
+                            <div class="ai-message__bubble">
+                                Hallo! Ich bin dein KI-Assistent für Babyschlafdaten, powered by Gemini Nano. Ich kann dir helfen, die Schlafmuster deines Babys zu verstehen. Stell mir eine Frage!
+                            </div>
+                        </div>
+                    </div>
+
+                    <form id="aiForm" class="ai-input-form">
+                        <textarea id="aiInput" class="ai-input" rows="2" placeholder="Frag mich über den Schlaf deines Babys..."></textarea>
+                        <button type="submit" id="aiSendBtn" class="btn-primary ai-send-btn">Senden</button>
+                    </form>
                 </div>
             </div>
         </main>

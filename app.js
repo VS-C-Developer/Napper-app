@@ -9,6 +9,8 @@ class NapperApp {
         this.activities = JSON.parse(localStorage.getItem('activities')) || [];
         this.currentActivityType = null;
         this.activeSounds = {};
+        this.aiSession = null;
+        this.aiInitialized = false;
 
         this.init();
     }
@@ -109,6 +111,32 @@ class NapperApp {
         document.getElementById('babyAge').addEventListener('change', () => {
             this.updateSchedule();
         });
+
+        // AI chat form
+        document.getElementById('aiForm').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const input = document.getElementById('aiInput');
+            const text = input.value.trim();
+            if (text) {
+                input.value = '';
+                this.sendAIMessage(text);
+            }
+        });
+
+        // AI suggestion buttons
+        document.querySelectorAll('.ai-suggestion-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                this.sendAIMessage(btn.dataset.prompt);
+            });
+        });
+
+        // Submit AI form on Ctrl+Enter
+        document.getElementById('aiInput').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                document.getElementById('aiForm').dispatchEvent(new Event('submit'));
+            }
+        });
     }
 
     // ============================================
@@ -141,6 +169,8 @@ class NapperApp {
         } else if (tabName === 'tracker') {
             this.updateCurrentStatus();
             this.renderActivities();
+        } else if (tabName === 'ai') {
+            this.initGeminiNano();
         }
     }
 
@@ -1182,6 +1212,159 @@ class NapperApp {
         `).join('');
 
         document.getElementById('scheduleTimeline').innerHTML = scheduleHtml;
+    }
+
+    // ============================================
+    // Gemini Nano Integration
+    // ============================================
+
+    async initGeminiNano() {
+        if (this.aiInitialized) return;
+
+        const statusEl = document.getElementById('aiStatus');
+        const unavailableEl = document.getElementById('aiUnavailable');
+        const downloadingEl = document.getElementById('aiDownloading');
+        const chatEl = document.getElementById('aiChat');
+
+        const setStatus = (state, text) => {
+            statusEl.className = `ai-status ai-status--${state}`;
+            statusEl.querySelector('.ai-status__icon').textContent =
+                state === 'checking' ? '⏳' : state === 'ready' ? '✅' : '❌';
+            statusEl.querySelector('.ai-status__text').textContent = text;
+        };
+
+        // Detect available API (new LanguageModel API or legacy window.ai)
+        const getLanguageModelAPI = () => {
+            if (typeof LanguageModel !== 'undefined') return LanguageModel;
+            if (window.ai && window.ai.languageModel) return window.ai.languageModel;
+            return null;
+        };
+
+        const api = getLanguageModelAPI();
+
+        if (!api) {
+            setStatus('error', 'Gemini Nano nicht unterstützt');
+            unavailableEl.classList.remove('hidden');
+            return;
+        }
+
+        try {
+            setStatus('checking', 'Prüfe Gemini Nano Verfügbarkeit...');
+
+            const availability = await (api.availability ? api.availability() : api.capabilities().then(c => c.available));
+
+            if (availability === 'no' || availability === 'after-download') {
+                if (availability === 'after-download') {
+                    setStatus('checking', 'Gemini Nano wird heruntergeladen...');
+                    downloadingEl.classList.remove('hidden');
+                } else {
+                    setStatus('error', 'Gemini Nano nicht verfügbar');
+                    unavailableEl.classList.remove('hidden');
+                    return;
+                }
+            }
+
+            setStatus('checking', 'Erstelle KI-Session...');
+
+            const systemPrompt = this.buildAISystemPrompt();
+            this.aiSession = await api.create({ systemPrompt });
+
+            setStatus('ready', 'Gemini Nano bereit – läuft lokal auf deinem Gerät');
+            downloadingEl.classList.add('hidden');
+            chatEl.classList.remove('hidden');
+            this.aiInitialized = true;
+
+        } catch (err) {
+            console.error('Gemini Nano init error:', err);
+            setStatus('error', `Fehler: ${err.message}`);
+            unavailableEl.classList.remove('hidden');
+        }
+    }
+
+    buildAISystemPrompt() {
+        const baby = this.getCurrentBaby();
+        const ageMonths = this.getBabyAgeInMonths();
+
+        let context = `Du bist ein einfühlsamer Babyschaf-Assistent. Antworte immer auf Deutsch, kurz und klar.`;
+
+        if (baby) {
+            context += `\n\nAktuelles Baby: ${baby.name}, ${ageMonths} Monate alt (Geschlecht: ${baby.gender === 'male' ? 'Junge' : baby.gender === 'female' ? 'Mädchen' : 'Divers'}).`;
+        }
+
+        const now = new Date();
+        const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const recentActivities = this.activities
+            .filter(a => !baby || a.babyId === baby?.id)
+            .filter(a => new Date(a.timestamp) >= new Date(now - 7 * 24 * 60 * 60 * 1000))
+            .slice(-50);
+
+        if (recentActivities.length > 0) {
+            const activityLines = recentActivities.map(a => {
+                const time = new Date(a.timestamp).toLocaleString('de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+                const typeMap = { sleep: 'Schlaf begonnen', wake: 'Aufgewacht', feed: 'Gefüttert', diaper: 'Windel', medicine: 'Medizin', note: 'Notiz' };
+                let line = `${time}: ${typeMap[a.type] || a.type}`;
+                if (a.details?.duration) line += ` (${a.details.duration} min)`;
+                if (a.notes) line += ` – "${a.notes}"`;
+                return line;
+            });
+            context += `\n\nAktivitäten der letzten 7 Tage:\n${activityLines.join('\n')}`;
+        } else {
+            context += `\n\nNoch keine Aktivitäten erfasst.`;
+        }
+
+        context += `\n\nHeute ist ${now.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}, ${now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr.`;
+
+        return context;
+    }
+
+    async sendAIMessage(text) {
+        if (!this.aiSession) return;
+
+        // Show user message
+        this.appendAIMessage('user', text);
+
+        const sendBtn = document.getElementById('aiSendBtn');
+        sendBtn.disabled = true;
+
+        // Create streaming assistant message
+        const msgEl = this.appendAIMessage('assistant', '', true);
+        const bubbleEl = msgEl.querySelector('.ai-message__bubble');
+
+        try {
+            let fullText = '';
+            const stream = this.aiSession.promptStreaming(text);
+            for await (const chunk of stream) {
+                fullText = chunk;
+                bubbleEl.textContent = fullText;
+                const messagesEl = document.getElementById('aiMessages');
+                messagesEl.scrollTop = messagesEl.scrollHeight;
+            }
+            msgEl.classList.remove('ai-message--streaming');
+        } catch (err) {
+            console.error('AI prompt error:', err);
+            bubbleEl.textContent = `Fehler: ${err.message}`;
+            msgEl.classList.remove('ai-message--streaming');
+        } finally {
+            sendBtn.disabled = false;
+        }
+    }
+
+    appendAIMessage(role, text, streaming = false) {
+        const messagesEl = document.getElementById('aiMessages');
+        const msgEl = document.createElement('div');
+        msgEl.className = `ai-message ai-message--${role}${streaming ? ' ai-message--streaming' : ''}`;
+        msgEl.innerHTML = `<div class="ai-message__bubble">${this.escapeHtml(text)}</div>`;
+        messagesEl.appendChild(msgEl);
+        messagesEl.scrollTop = messagesEl.scrollHeight;
+        return msgEl;
+    }
+
+    escapeHtml(text) {
+        return text
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
     }
 }
 
